@@ -28,11 +28,12 @@ public class DissolveVertexConsumer implements VertexConsumer {
         final float chunkY, invRx, invRy;             // erased band (BAND)
         final float invMaxR;                          // 1 / size of the mob, so distances go 0..1
         final float spread;                           // how far the darkness has spread (0..1.3)
+        final float darkMax;                          // how dark the creeping ink gets (0..1)
         final float front;                            // how far the dissolve edge has eaten
         final boolean dissolving;
 
         private Params(int mode, Vec3 impact, Vec3 p, Vec3 n, float side, float gap,
-                       float chunkY, float rx, float ry, float maxR, float spread, float front, boolean dissolving) {
+                       float chunkY, float rx, float ry, float maxR, float spread, float darkMax, float front, boolean dissolving) {
             this.mode = mode;
             this.hx = (float) impact.x;
             this.hy = (float) impact.y;
@@ -50,23 +51,24 @@ public class DissolveVertexConsumer implements VertexConsumer {
             this.invRy = 1.0F / Math.max(0.05F, ry);
             this.invMaxR = 1.0F / Math.max(0.1F, maxR);
             this.spread = spread;
+            this.darkMax = darkMax;
             this.front = front;
             this.dissolving = dissolving;
         }
 
         /** Keep the half of the mob on `side` (+1 or -1) of the plane through p with normal n. */
         public static Params plane(Vec3 impact, Vec3 p, Vec3 n, float side, float gap,
-                                   float maxR, float spread, float front, boolean dissolving) {
-            return new Params(MODE_PLANE, impact, p, n, side, gap, 0, 1, 1, maxR, spread, front, dissolving);
+                                   float maxR, float spread, float darkMax, float front, boolean dissolving) {
+            return new Params(MODE_PLANE, impact, p, n, side, gap, 0, 1, 1, maxR, spread, darkMax, front, dissolving);
         }
 
         public static Params band(Vec3 impact, float chunkY, float rx, float ry,
-                                  float maxR, float spread, float front, boolean dissolving) {
-            return new Params(MODE_BAND, impact, Vec3.ZERO, new Vec3(0, 1, 0), 1, 0, chunkY, rx, ry, maxR, spread, front, dissolving);
+                                  float maxR, float spread, float darkMax, float front, boolean dissolving) {
+            return new Params(MODE_BAND, impact, Vec3.ZERO, new Vec3(0, 1, 0), 1, 0, chunkY, rx, ry, maxR, spread, darkMax, front, dissolving);
         }
 
-        public static Params none(Vec3 impact, float maxR, float spread, float front, boolean dissolving) {
-            return new Params(MODE_NONE, impact, Vec3.ZERO, new Vec3(0, 1, 0), 1, 0, 0, 1, 1, maxR, spread, front, dissolving);
+        public static Params none(Vec3 impact, float maxR, float spread, float darkMax, float front, boolean dissolving) {
+            return new Params(MODE_NONE, impact, Vec3.ZERO, new Vec3(0, 1, 0), 1, 0, 0, 1, 1, maxR, spread, darkMax, front, dissolving);
         }
 
         boolean needsTiling() {
@@ -128,7 +130,7 @@ public class DissolveVertexConsumer implements VertexConsumer {
         // Darkness creeping out from the impact
         float dx = x - p.hx, dy = y - p.hy, dz = z - p.hz;
         float d = Mth.sqrt(dx * dx + dy * dy + dz * dz) * p.invMaxR;
-        float dark = Mth.clamp((p.spread - d - n * 0.5F) * 3.0F, 0.0F, 1.0F) * 0.9F;
+        float dark = Mth.clamp((p.spread - d - n * 0.5F) * 3.0F, 0.0F, 1.0F) * p.darkMax;
 
         // Final dissolve
         if (p.dissolving) {

@@ -90,7 +90,6 @@ public final class ImpactCalculator {
             float w = splitTarget.getBbWidth();
             float h = splitTarget.getBbHeight();
             Vec3 off = point.subtract(splitTarget.position());
-            gap = Mth.clamp(h * 0.06F, 0.04F, 0.15F);
 
             if (Math.max(w, h) > 3.0F) {
                 // Too big to cut in two cleanly (ghast, dragon...): erase a band instead
@@ -102,12 +101,16 @@ public final class ImpactCalculator {
                 split = SplitMode.NONE; // too small for a visible cut
             } else if (h >= w * 1.1F) {
                 // Upright mob (zombie, skeleton, creeper, villager...): cut across the waist, top half flies
+                // The middle of the body is simply gone (like the panel): the head and shoulders are one piece,
+                // the legs another, with the torso erased between them
                 split = SplitMode.SPLIT;
-                cutPoint = new Vec3(0, Mth.clamp((float) off.y, 0.35F * h, 0.75F * h), 0);
+                gap = 0.30F * h;
+                cutPoint = new Vec3(0, Mth.clamp((float) off.y, 0.48F * h, 0.62F * h), 0);
                 cutNormal = new Vec3(0, 1, 0);
             } else {
                 // Long, low mob (cow, pig, spider...): cut across the body, the half further along the shot flies
                 split = SplitMode.SPLIT;
+                gap = Mth.clamp(0.30F * Math.max(w, h), 0.1F, 0.6F);
                 double yaw = Math.toRadians(((LivingEntity) splitTarget).yBodyRot);
                 Vec3 forward = new Vec3(-Math.sin(yaw), 0, Math.cos(yaw));
                 double sign = look.dot(forward) >= 0 ? 1.0 : -1.0;

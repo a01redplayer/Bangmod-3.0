@@ -163,6 +163,8 @@ public final class TargetSplitEffect {
 
         float maxR = Mth.sqrt(2.0F * mark.width * mark.width + mark.height * mark.height);
         float spread = Mth.clamp(t / 0.5F, 0.0F, 1.0F) * 1.3F;
+        // The ink creeps in only partly at first, so the two pieces stay easy to read; it deepens as the dissolve begins
+        float darkMax = 0.5F + 0.4F * smoothstep(0.5F, 0.8F, t);
         float dissolve = smoothstep(0.5F, 1.0F, t);
         float front = -0.25F + dissolve * 1.5F + smoothstep(0.85F, 1.0F, t) * 1.5F; // last stretch also eats far-out parts
         boolean dissolving = t >= 0.5F;
@@ -180,18 +182,18 @@ public final class TargetSplitEffect {
                 case SPLIT -> {
                     // The staying half first (no name tag), then the half that was knocked away
                     suppressNameTag = true;
-                    drawHalf(renderer, entity, mark, -1, age, t, maxR, spread, front, dissolving, ps, real, yaw, pt, light);
+                    drawHalf(renderer, entity, mark, -1, age, t, maxR, spread, darkMax, front, dissolving, ps, real, yaw, pt, light);
                     suppressNameTag = false;
-                    drawHalf(renderer, entity, mark, +1, age, t, maxR, spread, front, dissolving, ps, real, yaw, pt, light);
+                    drawHalf(renderer, entity, mark, +1, age, t, maxR, spread, darkMax, front, dissolving, ps, real, yaw, pt, light);
                 }
                 case BAND -> {
                     DissolveVertexConsumer.Params params = DissolveVertexConsumer.Params.band(
-                            mark.impactPoint, (float) mark.cutPoint.y, mark.bandRx, mark.bandRy, maxR, spread, front, dissolving);
+                            mark.impactPoint, (float) mark.cutPoint.y, mark.bandRx, mark.bandRy, maxR, spread, darkMax, front, dissolving);
                     drawPass(renderer, entity, params, ps, real, yaw, pt, light);
                 }
                 default -> {
                     DissolveVertexConsumer.Params params = DissolveVertexConsumer.Params.none(
-                            mark.impactPoint, maxR, spread, front, dissolving);
+                            mark.impactPoint, maxR, spread, darkMax, front, dissolving);
                     drawPass(renderer, entity, params, ps, real, yaw, pt, light);
                 }
             }
@@ -224,13 +226,13 @@ public final class TargetSplitEffect {
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void drawHalf(LivingEntityRenderer renderer, LivingEntity entity, Mark mark, int side,
-                                 float age, float t, float maxR, float spread, float front, boolean dissolving,
+                                 float age, float t, float maxR, float spread, float darkMax, float front, boolean dissolving,
                                  PoseStack ps, MultiBufferSource real, float yaw, float pt, int light) {
         ps.pushPose();
         moveHalf(ps, mark, side, age);
 
         DissolveVertexConsumer.Params params = DissolveVertexConsumer.Params.plane(
-                mark.impactPoint, mark.cutPoint, mark.normal, side, mark.gap, maxR, spread, front, dissolving);
+                mark.impactPoint, mark.cutPoint, mark.normal, side, mark.gap, maxR, spread, darkMax, front, dissolving);
         drawPass(renderer, entity, params, ps, real, yaw, pt, light);
 
         // Black inked face where it was cut, fading out with the final dissolve
@@ -258,6 +260,8 @@ public final class TargetSplitEffect {
     private static void moveHalf(PoseStack ps, Mark mark, int side, float age) {
         float ease = easeOutCubic(Mth.clamp(age / ImpactTiming.SEPARATION_TICKS, 0.0F, 1.0F));
         boolean horizontalCut = Math.abs(mark.normal.y) > 0.9;
+        // Keeps drifting very slowly after the knock, like it is hanging in the air
+        float drift = Math.min(age * 0.004F, 0.15F);
 
         Vector3f dh = new Vector3f((float) mark.direction.x, 0.0F, (float) mark.direction.z);
         if (dh.lengthSquared() < 1.0E-4F) dh.set(0.0F, 0.0F, 1.0F);
@@ -269,20 +273,22 @@ public final class TargetSplitEffect {
         Vector3f pivot;
         Quaternionf rot;
         if (side > 0) {
-            float push = horizontalCut ? 0.55F : 0.45F;
-            ps.translate(dh.x * push * ease, horizontalCut ? 0.12F * ease : 0.0F, dh.z * push * ease);
+            // The piece that is knocked away: thrown along the shot, lifted a little, tipped back
+            float push = (horizontalCut ? 1.0F : 0.8F) * ease + drift;
+            ps.translate(dh.x * push, horizontalCut ? 0.25F * ease : 0.0F, dh.z * push);
             pivot = new Vector3f((float) mark.cutPoint.x, (float) mark.cutPoint.y, (float) mark.cutPoint.z);
             rot = horizontalCut
-                    ? new Quaternionf().fromAxisAngleRad(tip, (float) Math.toRadians(22.0) * ease)
-                    : new Quaternionf().fromAxisAngleRad(up, (float) Math.toRadians(14.0) * ease);
+                    ? new Quaternionf().fromAxisAngleRad(tip, (float) Math.toRadians(16.0) * ease)
+                    : new Quaternionf().fromAxisAngleRad(up, (float) Math.toRadians(20.0) * ease);
         } else {
-            ps.translate(dh.x * 0.05F * ease, 0.0F, dh.z * 0.05F * ease);
+            // The piece that stays: shoved back slightly and leaning
+            ps.translate(dh.x * 0.08F * ease, 0.0F, dh.z * 0.08F * ease);
             if (horizontalCut) {
                 pivot = new Vector3f(0.0F, 0.0F, 0.0F); // legs lean about the feet
-                rot = new Quaternionf().fromAxisAngleRad(tip, (float) Math.toRadians(7.0) * ease);
+                rot = new Quaternionf().fromAxisAngleRad(tip, (float) Math.toRadians(9.0) * ease);
             } else {
                 pivot = new Vector3f((float) mark.cutPoint.x, (float) mark.cutPoint.y, (float) mark.cutPoint.z);
-                rot = new Quaternionf().fromAxisAngleRad(up, (float) Math.toRadians(-6.0) * ease);
+                rot = new Quaternionf().fromAxisAngleRad(up, (float) Math.toRadians(-8.0) * ease);
             }
         }
         ps.translate(pivot.x, pivot.y, pivot.z);
@@ -328,7 +334,7 @@ public final class TargetSplitEffect {
         float alpha = 1.0F - smoothstep(ImpactTiming.BURST_HOLD, ImpactTiming.BURST_END, age);
         if (alpha <= 0.01F) return;
         float grow = (0.85F + 0.15F * smoothstep(0.0F, 1.5F, age)) * (1.0F + 0.08F * smoothstep(ImpactTiming.BURST_HOLD, ImpactTiming.BURST_END, age));
-        float half = (mark.doom ? Math.max(0.6F, mark.width * 1.1F) : 0.6F) * grow;
+        float half = (mark.doom ? Math.max(0.9F, mark.height * 0.6F) : 0.6F) * grow;
 
         BangTextures.ensureCreated();
         Minecraft mc = Minecraft.getInstance();
